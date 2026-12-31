@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Listonosz — automatyczny planer tras Stargard</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#182735;font:14px/1.45 system-ui,Arial}header{background:#122c42;color:white;padding:13px 18px;display:flex;justify-content:space-between;align-items:center}h1{font-size:19px;margin:0}header small{color:#c8d6e0}main{display:grid;grid-template-columns:410px 1fr;height:calc(100vh - 57px);min-height:650px}aside{background:white;border-right:1px solid #dce3e9;padding:15px;overflow:auto}section{margin-bottom:17px}h2{font-size:15px;margin:0 0 9px}textarea,input,select{width:100%;border:1px solid #cbd5de;border-radius:8px;padding:9px;font:inherit}textarea{min-height:120px;resize:vertical}button{border:0;border-radius:8px;background:#1769aa;color:white;padding:9px 11px;font-weight:650;cursor:pointer}button.secondary{background:#e8eef3;color:#20384c}button.danger{background:#b93d3d}.row{display:flex;gap:7px;align-items:center}.row>*{flex:1}.note{font-size:12px;color:#667482;margin:6px 0}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.stat{background:#f1f5f8;border-radius:9px;padding:8px}.stat b{display:block;font-size:19px}.stat span{font-size:11px;color:#667482}.status{font-size:12px;color:#1769aa;min-height:20px;margin-top:7px}.mapwrap{position:relative;min-width:0}#map{height:100%;width:100%}.mapbar{position:absolute;z-index:500;top:12px;left:55px;display:flex;gap:7px}.mapbar a{background:white;border:1px solid #dce3e9;border-radius:8px;padding:8px 10px;text-decoration:none;color:#18364d;font-weight:650;box-shadow:0 1px 5px #0002}.routecard{border:1px solid #dce3e9;border-radius:10px;padding:10px;margin:8px 0}.routehead{display:flex;justify-content:space-between;align-items:center;gap:8px}.routehead strong{font-size:14px}.routebody{margin-top:7px;max-height:210px;overflow:auto}.stop{display:flex;align-items:center;gap:7px;padding:5px;border-top:1px solid #eef1f4}.stop .num{background:#e6f1fa;color:#165c91;border-radius:50%;width:23px;height:23px;display:grid;place-items:center;font-weight:750;flex:none}.stop .addr{flex:1;min-width:0}.stop small{display:block;color:#667482}.stop button{padding:3px 7px;font-size:11px}.stop[draggable=true]{cursor:grab}.pill{background:#e6f1fa;color:#165c91;padding:2px 7px;border-radius:20px;font-size:11px;font-weight:700}.marker{background:#1769aa;color:white;border:2px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);width:29px;height:29px;display:grid;place-items:center;box-shadow:0 1px 5px #0005;font-weight:800}.marker span{transform:rotate(45deg)}.manual-list{max-height:180px;overflow:auto;border:1px solid #dce3e9;border-radius:8px;margin-top:8px}.manual-item{padding:7px 9px;border-bottom:1px solid #eef1f4;cursor:pointer}.manual-item:hover,.manual-item.active{background:#eaf3fa}.manual-item small{display:block;color:#667482}.footer{font-size:11px;color:#667482;border-top:1px solid #e3e8ec;padding-top:10px}progress{width:100%;height:9px}label{font-weight:650;display:block;margin:7px 0 4px}@media(max-width:900px){main{grid-template-columns:1fr;height:auto}aside{max-height:none}#map{height:55vh}.mapwrap{min-height:55vh}}
+</style></head><body>
+<header><div><h1>✉ Listonosz — automatyczny planer tras</h1><small>Stargard · doręczanie pieszo · automatyczny podział i korekta ręczna</small></div><small>Zapisywanie lokalne</small></header>
+<main><aside>
+<section><h2>1. Wklej wszystkie adresy</h2><textarea id="addresses" placeholder="Piłsudskiego 10&#10;Piłsudskiego 10&#10;Szczecińska 5&#10;..."></textarea><p class="note">Wklej adresy po jednym w linii albo tabelę z kolumnami ulica i numer (także skopiowaną z Excela/Markdown). Końcówki po ukośniku są pomijane: 41/1 i 41/2 zostaną potraktowane jako 41. Powtórzenia są sumowane.</p>
+<div class="row"><button id="import">Wczytaj i znajdź adresy</button><button class="secondary" id="clear">Wyczyść</button></div><div class="status" id="status"></div><progress id="progress" value="0" max="1" hidden></progress></section>
+<section><h2>2. Parametry automatycznego podziału</h2><label>Maksymalna liczba listów na dzień</label><input id="capacity" type="number" min="1" value="150"><p class="note">Na tej podstawie program oszacuje liczbę dni. Rejony będą grupowane geograficznie, a kolejność punktów optymalizowana pod kątem ruchu pieszego.</p>
+<div class="row"><button id="plan">Ułóż optymalne trasy</button><button class="secondary" id="reopt">Przelicz kolejność</button></div><div class="status" id="planStatus"></div></section>
+<section><h2>3. Podsumowanie</h2><div class="stats"><div class="stat"><b id="sAddr">0</b><span>adresów</span></div><div class="stat"><b id="sLetters">0</b><span>listów</span></div><div class="stat"><b id="sDays">0</b><span>dni / tras</span></div></div></section>
+<section><div class="row"><h2 style="flex:1;margin:0">Trasy dzienne</h2><button class="secondary" id="fit">Pokaż wszystkie</button></div><div id="routes"></div></section>
+<section><h2>4. Ręczne uzupełnianie adresów</h2><p class="note">Wybierz adres bez lokalizacji z listy, a następnie kliknij jego właściwe miejsce na mapie. Współrzędne zostaną zapisane lokalnie i nie będą ponownie nadpisywane przez geokoder.</p><div class="stats"><div class="stat"><b id="missingCount">0</b><span>bez lokalizacji</span></div><div class="stat"><b id="manualCount">0</b><span>dodane ręcznie</span></div><div class="stat"><b id="selectedManual">—</b><span>wybrany adres</span></div></div><div id="manualList" class="manual-list"></div><label>Dodaj adresy bez automatycznego wyszukiwania</label><textarea id="manualAddInput" style="min-height:75px" placeholder="Gdyńska 9/1&#10;Grunwaldzka 11G"></textarea><button id="manualAdd" class="secondary" style="width:100%;margin-top:6px">Dodaj do ręcznego wskazania</button><div class="row" style="margin-top:7px"><button id="manualCancel" class="secondary">Anuluj wybór</button><button id="manualExport" class="secondary">Eksportuj poprawki</button></div><label>Wczytaj poprawki z pliku JSON</label><input id="manualFile" type="file" accept=".json,application/json"></section>
+<section><div class="row"><button id="csv">Eksportuj CSV</button><button class="secondary" id="print">Drukuj trasy</button></div><div class="row" style="margin-top:7px"><button class="secondary" id="backup">Zapisz kopię</button><button class="secondary" id="restore">Wczytaj kopię</button></div><input id="file" type="file" accept=".json" hidden></section>
+<div class="footer">Lokalizacje: Photon / OpenStreetMap przez pośrednik Cloudflare Worker. Obsługa wklejonych tabel z kolumnami ulica/numer; końcówki po ukośniku są pomijane. Piesze wyznaczanie kolejności i przebiegu: Valhalla / OpenStreetMap. Usługi publiczne mają limity — duża lista adresów może być przetwarzana kilka minut. Sprawdź nieodnalezione adresy przed użyciem trasy.</div>
+</aside><div class="mapwrap"><div class="mapbar"><a href="https://polska.geoportal2.pl/" target="_blank" rel="noopener">Otwórz GEOPORTAL 2 ↗</a><a href="https://www.openstreetmap.org/#map=14/53.336/15.035" target="_blank" rel="noopener">Mapa Stargardu ↗</a></div><div id="map"></div></div></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
+<script>proj4.defs("EPSG:2180","+proj=tmerc +lat_0=0 +lon_0=19 +k=0.9993 +x_0=500000 +y_0=-5300000 +ellps=GRS80 +units=m +no_defs");</script>
+<script>
+const KEY='listonosz_auto_stargard_v2', CENTER=[53.336,15.035], DAYS=['Dzień 1','Dzień 2','Dzień 3','Dzień 4','Dzień 5','Dzień 6','Dzień 7','Dzień 8','Dzień 9','Dzień 10','Dzień 11','Dzień 12','Dzień 13','Dzień 14','Dzień 15'];
+let db=JSON.parse(localStorage.getItem(KEY)||'{"items":[],"routes":[]}'), layers=[], lines=[], manualPickId=null, manualMarker=null;
+const $=id=>document.getElementById(id), map=L.map('map').setView(CENTER,14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+function save(){localStorage.setItem(KEY,JSON.stringify(db))}
+function norm(s){return s.toLocaleLowerCase('pl').replace(/\s+/g,' ').trim().replace(/[.,]$/,'')}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function msg(s){$('status').textContent=s}
+function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+function cleanAddress(addr){return addr.replace(/\s*\/\s*[^,;\s]+/g,'').replace(/^ul\.?\s*/i,'').replace(/\s+/g,' ').trim()}
+function parseAddressLines(text){const out=[];for(const line of text.split(/\r?\n/)){let t=line.trim();if(!t||/^\|?\s*-{2,}/.test(t))continue;t=t.replace(/^\|+|\|+$/g,'').trim();if(t.includes('|')){const cells=t.split('|').map(x=>x.trim()).filter(Boolean);if(cells.length>=2){if(/^(ulica|ul|nazwa)/i.test(cells[0])||/^(numer|nr|adres)/i.test(cells[1]))continue;out.push(cleanAddress(cells[0]+' '+cells[1]));continue}}if(t.includes('\t')){const cells=t.split('\t').map(x=>x.trim()).filter(Boolean);if(cells.length>=2){out.push(cleanAddress(cells[0]+' '+cells[1]));continue}}out.push(cleanAddress(t))}return out.filter(Boolean)}
+async function geocode(addr){
+ const clean=cleanAddress(addr);
+ const m=clean.match(/^(.*?)\s+(\d+[a-zA-Z]?)$/);
+ if(!m){window.lastGeocodeError='Nie udało się rozdzielić ulicy i numeru budynku: '+clean;return null;}
+ const streetWanted=norm(m[1]).replace(/^ul\.?\s*/i,'').trim();
+ const numberWanted=m[2].toLowerCase();
+ const queries=[
+  'Stargard '+clean,
+  clean+', Stargard, Poland'
+ ];
+ window.lastGeocodeError='';
+ let lastError='Photon nie zwrócił dokładnego numeru budynku dla: '+clean;
+ for(const q of queries){
+  try{
+   const url='https://planer-geokoder.m-charazinski-um.workers.dev/?q='+encodeURIComponent(q);
+   const response=await fetch(url,{method:'GET',mode:'cors',headers:{'Accept':'application/json'}});
+   if(!response.ok)throw new Error('Photon HTTP '+response.status);
+   const data=await response.json();
+   const features=Array.isArray(data.features)?data.features:[];
+   const matches=features.filter(f=>{
+    const p=f.properties||{};
+    const street=norm(p.street||p.name||'').replace(/^ul\.?\s*/i,'').trim();
+    const number=String(p.housenumber||'').trim().toLowerCase();
+    const city=norm(p.city||p.locality||'');
+    return street===streetWanted && number===numberWanted && (!city || city==='stargard');
+   });
+   const item=matches.find(f=>f.geometry?.type==='Point'&&Array.isArray(f.geometry.coordinates));
+   if(item){
+    const [lon,lat]=item.geometry.coordinates.map(Number);
+    if(Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180){
+     const p=item.properties||{};
+     window.lastGeocodeError='';
+     return {lat,lon,found:[p.city,p.street,p.housenumber].filter(Boolean).join(', '),source:'Photon / OpenStreetMap'};
+    }
+   }
+   if(features.length){
+    const summary=features.slice(0,3).map(f=>{const p=f.properties||{};return [p.city,p.street,p.housenumber].filter(Boolean).join(' ')}).filter(Boolean).join('; ');
+    if(summary)lastError='Photon znalazł podobne obiekty, ale bez zgodności numeru i ulicy ('+summary+').';
+   }
+  }catch(e){
+   lastError='Błąd połączenia z usługą geokodowania: '+(e?.message||String(e));
+  }
+  await wait(350);
+ }
+ window.lastGeocodeError=lastError;
+ return null;
+}
+$('import').onclick=async()=>{
+ const raw=parseAddressLines($('addresses').value);if(!raw.length){msg('Wklej listę adresów.');return}
+ const groups=new Map();raw.forEach(a=>{let k=norm(a);if(groups.has(k))groups.get(k).count++;else groups.set(k,{address:a,count:1})});
+ // Ponawiaj geokodowanie rekordów zapisanych wcześniej bez współrzędnych.
+ const fresh=[...groups.values()].filter(g=>{
+  const old=db.items.find(x=>norm(x.address)===norm(g.address));
+  return !old || ((old.lat==null || old.lon==null) && !old.manual);
+ });
+ if(!fresh.length){msg('Wszystkie podane adresy mają już współrzędne.');return}
+ $('import').disabled=true;$('progress').hidden=false;$('progress').max=fresh.length;$('progress').value=0;
+ let fail=0,foundNow=0;
+ for(let i=0;i<fresh.length;i++){
+  const g=fresh[i];msg(`Wyszukiwanie adresu ${i+1}/${fresh.length}: ${g.address}`);
+  let p=null;try{p=await geocode(g.address)}catch(e){fail++}
+  const old=db.items.find(x=>norm(x.address)===norm(g.address));
+  if(old){
+   old.count=g.count;if(!old.manual){old.lat=p?.lat??null;old.lon=p?.lon??null;old.found=p?.found??'';}
+  }else{
+   db.items.push({id:'a'+Date.now()+i+'_'+Math.random().toString(36).slice(2,7),address:g.address,count:g.count,lat:p?.lat??null,lon:p?.lon??null,found:p?.found??'',manual:false,day:null,order:0,done:false});
+  }
+  if(p)foundNow++;
+  $('progress').value=i+1;save();await wait(650);
+ }
+ $('import').disabled=false;$('addresses').value='';$('progress').hidden=true;
+ const missing=db.items.filter(x=>x.lat==null||x.lon==null).length;
+ msg(`Ponownie sprawdzono ${fresh.length} adresów; znaleziono teraz ${foundNow}. Nadal bez lokalizacji: ${missing}. ${window.lastGeocodeError?'Ostatni szczegół: '+window.lastGeocodeError:''}`);
+ render();
+};
+$('clear').onclick=()=>$('addresses').value='';
+function renderManual(){
+ const missing=db.items.filter(x=>x.lat==null||x.lon==null),manual=db.items.filter(x=>x.manual&&x.lat!=null&&x.lon!=null);
+ $('missingCount').textContent=missing.length;$('manualCount').textContent=manual.length;
+ $('selectedManual').textContent=manualPickId?'aktywny':'—';
+ $('manualList').innerHTML=missing.length?missing.map(x=>`<div class="manual-item ${x.id===manualPickId?'active':''}" data-manual-id="${esc(x.id)}">${esc(x.address)}<small>${x.count} listów · kliknij, aby wskazać na mapie</small></div>`).join(''):'<div class="manual-item">Wszystkie adresy mają lokalizację.</div>';
+ document.querySelectorAll('[data-manual-id]').forEach(el=>el.onclick=()=>{manualPickId=el.dataset.manualId;const x=db.items.find(v=>v.id===manualPickId);$('selectedManual').textContent='aktywny';renderManual();$('planStatus').textContent='Wybrano '+x.address+'. Kliknij właściwy punkt na mapie.';if(manualMarker){map.removeLayer(manualMarker);manualMarker=null;}map.setView(CENTER,16);});
+}
+$('manualAdd').onclick=()=>{
+ const raw=parseAddressLines($('manualAddInput').value);if(!raw.length){msg('Wklej adresy do ręcznego dodania.');return;}
+ const groups=new Map();raw.forEach(a=>{const k=norm(a);if(groups.has(k))groups.get(k).count++;else groups.set(k,{address:a,count:1});});
+ let added=0,updated=0;
+ for(const g of groups.values()){
+  const old=db.items.find(x=>norm(x.address)===norm(g.address));
+  if(old){if(old.lat==null||old.lon==null)updated++;}
+  else{db.items.push({id:'m'+Date.now()+Math.random().toString(36).slice(2,8),address:g.address,count:g.count,lat:null,lon:null,found:'Do ręcznego wskazania',manual:false,day:null,order:0,done:false});added++;}
+ }
+ $('manualAddInput').value='';save();render();msg(`Dodano ${added} nowych adresów; sprawdzono ${updated} istniejących bez lokalizacji. Nie zmieniano liczby listów w już zapisanych adresach.`);
+};
+$('manualCancel').onclick=()=>{manualPickId=null;if(manualMarker){map.removeLayer(manualMarker);manualMarker=null;}renderManual();$('planStatus').textContent='Anulowano wskazywanie adresu.'};
+map.on('click',e=>{
+ if(!manualPickId)return;const x=db.items.find(v=>v.id===manualPickId);if(!x)return;
+ x.lat=e.latlng.lat;x.lon=e.latlng.lng;x.manual=true;x.found='Lokalizacja wskazana ręcznie';
+ if(manualMarker)map.removeLayer(manualMarker);
+ manualMarker=L.marker(e.latlng).addTo(map).bindPopup('<b>'+esc(x.address)+'</b><br>Lokalizacja zapisana ręcznie').openPopup();
+ manualPickId=null;save();renderManual();$('planStatus').textContent='Zapisano lokalizację: '+x.address+'. Możesz wskazać kolejny adres.';render();
+});
+$('manualExport').onclick=()=>{const corrections=db.items.filter(x=>x.manual&&x.lat!=null&&x.lon!=null).map(x=>({address:x.address,lat:x.lat,lon:x.lon,manual:true,found:x.found||'Lokalizacja wskazana ręcznie'}));download(JSON.stringify({version:1,city:'Stargard',corrections},null,2),'adresy-reczne-Stargard.json','application/json')};
+$('manualFile').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text()),arr=Array.isArray(j)?j:j.corrections;if(!Array.isArray(arr))throw Error();let n=0;for(const c of arr){const x=db.items.find(v=>norm(v.address)===norm(c.address));if(x&&Number.isFinite(+c.lat)&&Number.isFinite(+c.lon)){x.lat=+c.lat;x.lon=+c.lon;x.manual=true;x.found=c.found||'Lokalizacja wczytana z poprawek';n++;}}save();render();renderManual();msg('Wczytano ręczne lokalizacje: '+n+'.');}catch(err){alert('Nieprawidłowy plik poprawek JSON.')}e.target.value=''};
+function distance(a,b){const R=6371,rad=x=>x*Math.PI/180,d1=(b.lat-a.lat)*Math.PI/180,d2=(b.lon-a.lon)*Math.PI/180;return 2*R*Math.asin(Math.sqrt(Math.sin(d1/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(d2/2)**2))}
+function centroid(arr){let w=arr.reduce((s,x)=>s+x.count,0)||1;return {lat:arr.reduce((s,x)=>s+x.lat*x.count,0)/w,lon:arr.reduce((s,x)=>s+x.lon*x.count,0)/w}}
+function cluster(items,k,cap){
+ // Balanced geographic clustering: farthest-first seeds, then capacity-constrained assignment and centroid refinement.
+ const pts=[...items], seeds=[pts[0]];
+ while(seeds.length<k){let best=null,bd=-1;for(const p of pts){if(seeds.includes(p))continue;let d=Math.min(...seeds.map(s=>distance(p,s)));if(d>bd){bd=d;best=p}}seeds.push(best)}
+ let centers=seeds.map(p=>({lat:p.lat,lon:p.lon})),groups=[];
+ for(let iter=0;iter<7;iter++){
+  groups=Array.from({length:k},()=>[]);let loads=Array(k).fill(0);
+  const ordered=[...pts].sort((a,b)=>b.count-a.count);
+  for(const p of ordered){let options=centers.map((c,i)=>({i,d:distance(p,c),space:cap-loads[i]})).filter(x=>x.space>=p.count);if(!options.length)options=centers.map((c,i)=>({i,d:distance(p,c),space:cap-loads[i]}));options.sort((a,b)=>a.d-b.d);let ix=options[0].i;groups[ix].push(p);loads[ix]+=p.count}
+  centers=groups.map((g,i)=>g.length?centroid(g):centers[i]);
+ }
+ return groups.filter(g=>g.length);
+}
+function nearestOrder(group){let rest=[...group],out=[rest.shift()];while(rest.length){let last=out[out.length-1],ix=0,bd=Infinity;rest.forEach((p,i)=>{let d=distance(last,p);if(d<bd){bd=d;ix=i}});out.push(rest.splice(ix,1)[0])}return out}
+async function optimizeRoute(group){
+ // Valhalla's TSP optimizer returns an optimized pedestrian visit sequence.
+ const chunks=[];for(let i=0;i<group.length;i+=40)chunks.push(group.slice(i,i+40));
+ let ordered=[],shapes=[];
+ for(const chunk of chunks){
+  if(chunk.length<3){ordered.push(...nearestOrder(chunk));continue}
+  try{
+   const r=await fetch('https://valhalla1.openstreetmap.de/optimized_route',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Client-Id':'listonosz-stargard-planner'},body:JSON.stringify({locations:chunk.map(x=>({lat:x.lat,lon:x.lon})),costing:'pedestrian',units:'kilometers',language:'pl-PL'})});
+   if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();
+   const loc=j.trip?.locations||j.locations||[];
+   const ix=loc.map(l=>l.original_index).filter(n=>Number.isInteger(n));
+   if(ix.length===chunk.length)ordered.push(...ix.map(n=>chunk[n]));else ordered.push(...nearestOrder(chunk));
+   const shape=j.trip?.legs?.map(l=>decode(l.shape)).filter(Boolean)||[];shapes.push(...shape);
+  }catch(e){ordered.push(...nearestOrder(chunk));}
+  await wait(1100);
+ }
+ return {ordered,shapes};
+}
+function decode(str){if(!str)return null;let i=0,lat=0,lon=0,pts=[];while(i<str.length){let b,shift=0,result=0;do{b=str.charCodeAt(i++)-63;result|=(b&0x1f)<<shift;shift+=5}while(b>=0x20);let dlat=result&1?~(result>>1):(result>>1);lat+=dlat;shift=0;result=0;do{b=str.charCodeAt(i++)-63;result|=(b&0x1f)<<shift;shift+=5}while(b>=0x20);let dlon=result&1?~(result>>1):(result>>1);lon+=dlon;pts.push([lat/1e6,lon/1e6])}return pts}
+$('plan').onclick=async()=>{
+ const items=db.items.filter(x=>x.lat!=null);if(!items.length){$('planStatus').textContent='Najpierw wczytaj i zlokalizuj adresy.';return}
+ const cap=Math.max(1,+$('capacity').value||150),total=items.reduce((s,x)=>s+x.count,0),k=Math.max(1,Math.ceil(total/cap));
+ $('plan').disabled=true;$('planStatus').textContent=`Dzielę ${items.length} adresów na około ${k} tras…`;
+ const groups=cluster(items,k,cap);db.routes=groups.map((g,i)=>({id:'r'+i,title:`Dzień ${i+1}`,items:g.map(x=>x.id),distance:null,minutes:null,shapes:[]}));
+ groups.forEach((g,i)=>g.forEach((x,j)=>{x.day=i;x.order=j}));
+ for(let i=0;i<db.routes.length;i++){
+  const r=db.routes[i],g=r.items.map(id=>db.items.find(x=>x.id===id));$('planStatus').textContent=`Optymalizuję pieszą trasę ${i+1}/${db.routes.length}…`;
+  const res=await optimizeRoute(g);r.items=res.ordered.map(x=>x.id);r.shapes=res.shapes;
+ }
+ db.routes.forEach((r,i)=>r.items.forEach((id,j)=>{let x=db.items.find(v=>v.id===id);x.day=i;x.order=j}));
+ save();$('plan').disabled=false;$('planStatus').textContent=`Gotowe: ${db.routes.length} tras. Możesz przeciągać adresy między dniami i zmieniać kolejność.`;render();
+};
+$('reopt').onclick=async()=>{
+ $('reopt').disabled=true;
+ for(let i=0;i<db.routes.length;i++){let r=db.routes[i],g=r.items.map(id=>db.items.find(x=>x.id===id)).filter(x=>x&&x.lat!=null);$('planStatus').textContent=`Ponowna optymalizacja ${i+1}/${db.routes.length}…`;let z=await optimizeRoute(g);r.items=z.ordered.map(x=>x.id);r.shapes=z.shapes;}
+ db.routes.forEach((r,i)=>r.items.forEach((id,j)=>{let x=db.items.find(v=>v.id===id);if(x){x.day=i;x.order=j}}));save();$('reopt').disabled=false;$('planStatus').textContent='Kolejność tras przeliczona.';render();
+};
+function clearMap(){layers.forEach(x=>map.removeLayer(x));lines.forEach(x=>map.removeLayer(x));layers=[];lines=[]}
+function render(){
+ clearMap();let pts=[];
+ db.routes.forEach((r,ri)=>{
+  const group=r.items.map(id=>db.items.find(x=>x.id===id)).filter(Boolean),color=['#1769aa','#d06b22','#16845b','#8b55a5','#bd3d54','#667b2f','#278a91'][ri%7];
+  group.forEach((x,i)=>{if(x.lat==null)return;pts.push([x.lat,x.lon]);const icon=L.divIcon({className:'',html:`<div class="marker" style="background:${color}"><span>${i+1}</span></div>`,iconSize:[29,29],iconAnchor:[14,29]});layers.push(L.marker([x.lat,x.lon],{icon}).addTo(map).bindPopup(`<b>${esc(r.title)} · ${i+1}</b><br>${esc(x.address)}<br>${x.count} listów`));});
+  if(r.shapes?.length){r.shapes.forEach(s=>{if(s?.length>1)lines.push(L.polyline(s,{color,weight:4,opacity:.8}).addTo(map))})}
+  else {const coords=group.filter(x=>x.lat!=null).map(x=>[x.lat,x.lon]);if(coords.length>1)lines.push(L.polyline(coords,{color,weight:3,dashArray:'6 7',opacity:.65}).addTo(map))}
+ });
+ const total=db.items.reduce((s,x)=>s+x.count,0);$('sAddr').textContent=db.items.length;$('sLetters').textContent=total;$('sDays').textContent=db.routes.length;
+ $('routes').innerHTML='';
+ db.routes.forEach((r,ri)=>{
+  const group=r.items.map(id=>db.items.find(x=>x.id===id)).filter(Boolean),letters=group.reduce((s,x)=>s+x.count,0);
+  const card=document.createElement('div');card.className='routecard';card.dataset.route=r.id;
+  card.innerHTML=`<div class="routehead"><strong>${esc(r.title)}</strong><span class="pill">${group.length} adresów · ${letters} listów</span></div><div class="routebody" data-list="${r.id}">${group.map((x,i)=>`<div class="stop" draggable="true" data-id="${x.id}"><span class="num">${i+1}</span><div class="addr">${esc(x.address)}<small>${x.count} listów ${x.done?'· doręczono':''}</small></div><button class="secondary" data-up="${x.id}" title="W górę">↑</button><button class="secondary" data-down="${x.id}" title="W dół">↓</button><button class="secondary" data-remove="${x.id}" title="Usuń z planu">×</button></div>`).join('')||'<small>Brak adresów</small>'}</div>`;
+  card.querySelector('.routehead').addEventListener('click',()=>{const coords=group.filter(x=>x.lat!=null).map(x=>[x.lat,x.lon]);if(coords.length)map.fitBounds(coords,{padding:[35,35]})});
+  $('routes').appendChild(card);
+ });
+ bindDrag();renderManual();$('sAddr').title=`W tym ${db.items.filter(x=>x.lat==null).length} bez ustalonej lokalizacji`;
+}
+function bindDrag(){
+ document.querySelectorAll('.stop').forEach(el=>{
+  el.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',el.dataset.id)});
+ });
+ document.querySelectorAll('.routebody').forEach(el=>{
+  el.addEventListener('dragover',e=>e.preventDefault());
+  el.addEventListener('drop',e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain'),target=db.routes.find(r=>r.id===el.dataset.list),src=db.routes.find(r=>r.items.includes(id));if(!target||!src)return;src.items=src.items.filter(x=>x!==id);target.items.push(id);reindex();save();render()});
+ });
+ document.querySelectorAll('[data-up],[data-down],[data-remove]').forEach(btn=>btn.addEventListener('click',e=>{
+  e.stopPropagation();const id=btn.dataset.up||btn.dataset.down||btn.dataset.remove,r=db.routes.find(r=>r.items.includes(id));if(!r)return;const i=r.items.indexOf(id);
+  if(btn.dataset.remove)r.items.splice(i,1);else{let j=btn.dataset.up?i-1:i+1;if(j>=0&&j<r.items.length)[r.items[i],r.items[j]]=[r.items[j],r.items[i]]}reindex();save();render();
+ }));
+}
+function reindex(){db.routes.forEach((r,i)=>r.items.forEach((id,j)=>{const x=db.items.find(v=>v.id===id);if(x){x.day=i;x.order=j}}))}
+$('fit').onclick=()=>{const pts=db.items.filter(x=>x.lat!=null).map(x=>[x.lat,x.lon]);if(pts.length)map.fitBounds(pts,{padding:[35,35]})};
+$('csv').onclick=()=>{const rows=[['Trasa','Kolejność','Adres','Liczba listów','Doręczono','Lat','Lon']];db.routes.forEach(r=>r.items.forEach((id,i)=>{const x=db.items.find(v=>v.id===id);if(x)rows.push([r.title,i+1,x.address,x.count,x.done?'tak':'nie',x.lat??'',x.lon??''])}));const csv='\ufeff'+rows.map(a=>a.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n');download(csv,'trasy-listonosza-stargard.csv','text/csv;charset=utf-8')};
+$('print').onclick=()=>{let html='<h1>Plan doręczeń — Stargard</h1>';db.routes.forEach(r=>{html+=`<h2>${esc(r.title)}</h2><ol>${r.items.map(id=>db.items.find(x=>x.id===id)).filter(Boolean).map(x=>`<li>${esc(x.address)} — ${x.count} listów</li>`).join('')}</ol>`});let w=window.open('','_blank');w.document.write(`<meta charset="utf-8"><style>body{font:14px Arial;padding:25px}li{margin:8px}</style>${html}`);w.document.close();w.print()};
+function download(c,n,t){let u=URL.createObjectURL(new Blob([c],{type:t})),a=document.createElement('a');a.href=u;a.download=n;a.click();URL.revokeObjectURL(u)}
+$('backup').onclick=()=>download(JSON.stringify(db,null,2),'planer-listonosza-kopia.json','application/json');$('restore').onclick=()=>$('file').click();$('file').onchange=async e=>{try{let j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.items)||!Array.isArray(j.routes))throw Error();db=j;save();render();msg('Wczytano kopię.')}catch(e){alert('Nieprawidłowy plik kopii.')}e.target.value=''};
+render();
+</script></body></html>
