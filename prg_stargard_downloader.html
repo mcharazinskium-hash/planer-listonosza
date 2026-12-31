@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PRG Stargard – pobieranie bazy</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#20242a;background:#f5f7fa}body{max-width:920px;margin:32px auto;padding:0 16px}h1{font-size:25px;margin-bottom:8px}.muted{color:#5d6672}.panel{background:white;border:1px solid #dce1e8;border-radius:12px;padding:18px;margin:16px 0}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}button{border:0;border-radius:8px;padding:11px 16px;background:#1459a6;color:white;font-weight:600;cursor:pointer}button.secondary{background:#e8edf4;color:#17212e}button:disabled{opacity:.5;cursor:not-allowed}label{display:block;font-weight:600;margin:8px 0 4px}input{padding:9px;border:1px solid #bbc5d1;border-radius:7px;width:110px}.status{white-space:pre-wrap;background:#f0f3f7;border-radius:8px;padding:12px;min-height:60px;font-size:14px}.bar{height:9px;background:#e4e9ef;border-radius:9px;overflow:hidden;margin:12px 0}.bar>div{height:100%;width:0;background:#23834d;transition:width .2s}.small{font-size:13px}.ok{color:#167345}.err{color:#b42318}code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>Baza adresowa PRG – Stargard</h1>
+<p class="muted">Pobieranie bezpośrednio z produkcyjnego API Geoportalu. Dane są filtrowane lokalnie po TERYT miasta Stargard: <b>3214011</b>.</p>
+<div class="panel">
+  <div class="row">
+    <div><label for="limit">Rekordów na porcję</label><input id="limit" type="number" min="1" max="1000" value="100"></div>
+    <div><label for="delay">Przerwa między porcjami (ms)</label><input id="delay" type="number" min="0" max="10000" value="150"></div>
+  </div>
+  <p class="small muted">Obszar pobierania: bbox 14.7, 53.08, 15.72, 53.55 (Stargard i okolice). Ostateczny wybór miasta odbywa się po polu <code>terytGminy</code>.</p>
+  <div class="row">
+    <button id="streetsBtn" onclick="start('Ulica')">Pobierz ulice PRG</button>
+    <button id="pointsBtn" onclick="start('PunktAdresowy')">Pobierz punkty adresowe PRG</button>
+    <button class="secondary" onclick="stopJob()">Zatrzymaj</button>
+  </div>
+  <div class="bar"><div id="progress"></div></div>
+  <div id="status" class="status">Gotowy. Wybierz zbiór do pobrania.</div>
+</div>
+<div class="panel">
+ <h2 style="font-size:18px;margin-top:0">Wyniki</h2>
+ <div id="counts" class="status">Brak pobranych danych.</div>
+ <div class="row" style="margin-top:12px">
+  <button id="exportStreets" class="secondary" disabled onclick="exportData('Ulica')">Eksportuj PRG_ulice_Stargard.xlsx</button>
+  <button id="exportPoints" class="secondary" disabled onclick="exportData('PunktAdresowy')">Eksportuj PRG_numery_Stargard.xlsx</button>
+ </div>
+</div>
+<div class="panel small">
+ <b>Ważne</b>
+ <p>To jest test bezpośredniego połączenia. Jeśli przeglądarka pokaże błąd CORS lub „Failed to fetch”, samo otwieranie adresu API w karcie nie wystarcza do pobierania z tej strony. Wtedy trzeba będzie użyć proxy (np. Cloudflare Worker). Nie zmieniaj wtedy ustawień zabezpieczeń przeglądarki.</p>
+ <p>Biblioteka XLSX jest ładowana z CDN. Jeśli sieć służbowa blokuje CDN, eksport może nie zadziałać mimo poprawnego pobrania danych.</p>
+</div>
+<script>
+const BASE='https://ogcapi.geoportal.gov.pl/res/ims/maps/prg_ad/apiFeatures/collections/';
+const BBOX='14.7,53.08,15.72,53.55';
+const TERYT='3214011';
+const data={Ulica:[],PunktAdresowy:[]};
+let stopRequested=false, running=false;
+const $=id=>document.getElementById(id);
+function say(s){$('status').textContent=s}
+function updateCounts(){
+ $('counts').textContent=`Ulice Stargard: ${data.Ulica.length.toLocaleString('pl-PL')} rekordów\nPunkty adresowe Stargard: ${data.PunktAdresowy.length.toLocaleString('pl-PL')} rekordów`;
+ $('exportStreets').disabled=!data.Ulica.length;$('exportPoints').disabled=!data.PunktAdresowy.length;
+}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
+function flattenFeature(f){
+ const p=f.properties||{};const out={...p};
+ const c=f.geometry&&f.geometry.coordinates;
+ if(Array.isArray(c)){
+  if(f.geometry.type==='Point'){out.longitude=c[0];out.latitude=c[1]}
+  else out.geometry_json=JSON.stringify(f.geometry);
+ }
+ return out;
+}
+async function start(collection){
+ if(running)return;
+ const limit=Math.max(1,Math.min(1000,Number($('limit').value)||100));
+ const delay=Math.max(0,Math.min(10000,Number($('delay').value)||0));
+ stopRequested=false;running=true;$('streetsBtn').disabled=true;$('pointsBtn').disabled=true;$('progress').style.width='0%';
+ const urlBase=BASE+collection+'/items';let offset=0,total=null,matched=0,kept=0,pages=0;
+ data[collection]=[];updateCounts();
+ try{
+  while(!stopRequested){
+   const url=`${urlBase}?f=json&limit=${limit}&offset=${offset}&bbox=${encodeURIComponent(BBOX)}`;
+   say(`Pobieranie: ${collection}\nPorcja: ${pages+1}\nOffset: ${offset}\nAdres zapytania: ${url}`);
+   const response=await fetch(url,{method:'GET',headers:{'Accept':'application/geo+json, application/json'}});
+   if(!response.ok)throw new Error(`HTTP ${response.status} ${response.statusText}`);
+   const json=await response.json();
+   const features=Array.isArray(json.features)?json.features:[];
+   if(total===null&&Number.isFinite(Number(json.numberMatched)))total=Number(json.numberMatched);
+   matched+=features.length;pages++;
+   const selected=features.filter(f=>String((f.properties||{}).terytGminy||'').trim()===TERYT);
+   for(const f of selected)data[collection].push(flattenFeature(f));
+   kept+=selected.length;updateCounts();
+   const pct=total>0?Math.min(100,matched/total*100):0;$('progress').style.width=pct+'%';
+   say(`Pobieranie: ${collection}\nPobrano z bbox: ${matched.toLocaleString('pl-PL')}${total!==null?' / '+total.toLocaleString('pl-PL'):''}\nZ miasta Stargard: ${kept.toLocaleString('pl-PL')}\nPorcja: ${pages}, offset: ${offset}`);
+   if(features.length===0||features.length<limit)break;
+   offset+=features.length;
+   if(delay)await sleep(delay);
+  }
+  if(stopRequested)say(`Zatrzymano na życzenie. Zapisano lokalnie ${data[collection].length} rekordów dla Stargardu.`);
+  else {$('progress').style.width='100%';say(`Zakończono pobieranie ${collection}.\nRekordy pobrane z obszaru: ${matched}\nRekordy miasta Stargard: ${kept}\nLiczba porcji: ${pages}\nMożesz teraz wyeksportować plik Excel.`)}
+ }catch(e){
+  const msg=String(e&&e.message||e);
+  say(`BŁĄD POBIERANIA: ${msg}\n\nJeśli widzisz „Failed to fetch” lub komunikat CORS, API może blokować zapytania z tej strony. Wtedy przejdziemy na wariant z proxy. Dane pobrane przed błędem pozostają w pamięci strony.`);
+ }finally{running=false;$('streetsBtn').disabled=false;$('pointsBtn').disabled=false;updateCounts()}
+}
+function stopJob(){stopRequested=true;if(running)say('Wysyłam polecenie zatrzymania…')}
+function exportData(collection){
+ if(!window.XLSX){say('Nie załadowała się biblioteka XLSX. Sprawdź dostęp do CDN i odśwież stronę.');return}
+ const rows=data[collection];if(!rows.length)return;
+ const ws=XLSX.utils.json_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,collection==='Ulica'?'Ulice':'Punkty adresowe');
+ const filename=collection==='Ulica'?'PRG_ulice_Stargard.xlsx':'PRG_numery_Stargard.xlsx';
+ XLSX.writeFile(wb,filename);
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</body></html>
