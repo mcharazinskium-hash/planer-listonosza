@@ -45,7 +45,7 @@ async function geocode(addr){
  let lastError='Photon nie zwrócił dokładnego numeru budynku dla: '+clean;
  for(const q of queries){
   try{
-   const url='https://photon.komoot.io/api/?q='+encodeURIComponent(q)+'&limit=8&lang=pl';
+   const url='https://proxy.cors.dev/https://photon.komoot.io/api/?q='+encodeURIComponent(q)+'&limit=8&lang=pl';
    const response=await fetch(url,{method:'GET',mode:'cors',headers:{'Accept':'application/json'}});
    if(!response.ok)throw new Error('Photon HTTP '+response.status);
    const data=await response.json();
@@ -71,7 +71,7 @@ async function geocode(addr){
     if(summary)lastError='Photon znalazł podobne obiekty, ale bez zgodności numeru i ulicy ('+summary+').';
    }
   }catch(e){
-   lastError='Błąd połączenia z Photon: '+(e?.message||String(e));
+   lastError='Błąd połączenia z usługą geokodowania: '+(e?.message||String(e));
   }
   await wait(350);
  }
