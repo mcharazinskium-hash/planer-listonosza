@@ -14,7 +14,7 @@
 <section><h2>3. Podsumowanie</h2><div class="stats"><div class="stat"><b id="sAddr">0</b><span>adresów</span></div><div class="stat"><b id="sLetters">0</b><span>listów</span></div><div class="stat"><b id="sDays">0</b><span>dni / tras</span></div></div></section>
 <section><div class="row"><h2 style="flex:1;margin:0">Trasy dzienne</h2><button class="secondary" id="fit">Pokaż wszystkie</button></div><div id="routes"></div></section>
 <section><div class="row"><button id="csv">Eksportuj CSV</button><button class="secondary" id="print">Drukuj trasy</button></div><div class="row" style="margin-top:7px"><button class="secondary" id="backup">Zapisz kopię</button><button class="secondary" id="restore">Wczytaj kopię</button></div><input id="file" type="file" accept=".json" hidden></section>
-<div class="footer">Lokalizacje: Photon / OpenStreetMap, wyszukiwanie bezpośrednio z przeglądarki. Obsługa wklejonych tabel z kolumnami ulica/numer; końcówki po ukośniku są pomijane. Piesze wyznaczanie kolejności i przebiegu: Valhalla / OpenStreetMap. Usługi publiczne mają limity — duża lista adresów może być przetwarzana kilka minut. Sprawdź nieodnalezione adresy przed użyciem trasy.</div>
+<div class="footer">Lokalizacje: Photon / OpenStreetMap przez pośrednik Cloudflare Worker. Obsługa wklejonych tabel z kolumnami ulica/numer; końcówki po ukośniku są pomijane. Piesze wyznaczanie kolejności i przebiegu: Valhalla / OpenStreetMap. Usługi publiczne mają limity — duża lista adresów może być przetwarzana kilka minut. Sprawdź nieodnalezione adresy przed użyciem trasy.</div>
 </aside><div class="mapwrap"><div class="mapbar"><a href="https://polska.geoportal2.pl/" target="_blank" rel="noopener">Otwórz GEOPORTAL 2 ↗</a><a href="https://www.openstreetmap.org/#map=14/53.336/15.035" target="_blank" rel="noopener">Mapa Stargardu ↗</a></div><div id="map"></div></div></main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
@@ -45,7 +45,7 @@ async function geocode(addr){
  let lastError='Photon nie zwrócił dokładnego numeru budynku dla: '+clean;
  for(const q of queries){
   try{
-   const url='https://proxy.cors.dev/https://photon.komoot.io/api/?q='+encodeURIComponent(q)+'&limit=8&lang=pl';
+   const url='https://planer-geokoder.m-charazinski-um.workers.dev/?q='+encodeURIComponent(q);
    const response=await fetch(url,{method:'GET',mode:'cors',headers:{'Accept':'application/json'}});
    if(!response.ok)throw new Error('Photon HTTP '+response.status);
    const data=await response.json();
